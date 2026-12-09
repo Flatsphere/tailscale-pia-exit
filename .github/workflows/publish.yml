@@ -66,6 +66,73 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+      - name: Scan AMD64 image
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.build.outputs.digest }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          output: trivy-amd64.txt
+
+      - name: Scan ARM64 image
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.build.outputs.digest }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          output: trivy-arm64.txt
+
+      - name: Security scan summary
+        run: |
+          echo "## AMD64 vulnerability report" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat trivy-amd64.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+          echo "## ARM64 vulnerability report" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat trivy-arm64.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check for critical AMD64 vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.build.outputs.digest }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          severity: CRITICAL
+
+      - name: Check for critical ARM64 vulnerabilities
+        if: success() || failure()
+        uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.build.outputs.digest }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          severity: CRITICAL
+
       - name: Build summary
         run: |
           echo "## Docker image published" >> "$GITHUB_STEP_SUMMARY"
