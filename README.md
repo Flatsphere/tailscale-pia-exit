@@ -375,3 +375,11 @@ is the glue, the firewall/backend fixes, and the documentation.
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## About this fork
+
+This is an independently maintained fork of [latticelabs-au/tailscale-pia-exit](https://github.com/latticelabs-au/tailscale-pia-exit).
+The fork focuses on automated maintenance, security monitoring and controlled production deployment, while remaining as closely aligned with upstream as possible.
+Credit remains with the original project authors and all upstream contributors, including addievo for the restart reliability and Alpine security improvements.
+This fork retains the original MIT licence.
+This is an independently maintained project and is not an official distribution of Tailscale.
