@@ -5,7 +5,7 @@ on:
     branches: [maintained]
     paths:
       - image/**
-      - .github/workflows/publish.yml
+      - .github/workflows/publish-candidate.yml
 
   schedule:
     # Daily rebuild to pick up upstream security updates.
