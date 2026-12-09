@@ -25,7 +25,7 @@ jobs:
   promote:
     if: github.ref == 'refs/heads/maintained' && inputs.confirmed
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     env:
       IMAGE: ghcr.io/flatsphere/tailscale-pia-exit
@@ -49,7 +49,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Promote tested image
+      - name: Resolve image digests
+        id: digests
         run: |
           SOURCE_DIGEST=$(docker buildx imagetools inspect \
             "$IMAGE:$BUILD_TAG" \
@@ -60,6 +61,72 @@ jobs:
             exit 1
           fi
 
+          MANIFEST=$(docker buildx imagetools inspect \
+            "$IMAGE@$SOURCE_DIGEST" --raw)
+
+          AMD64_DIGEST=$(echo "$MANIFEST" | jq -er '
+            [.manifests[] |
+            select(.platform.os == "linux" and
+            .platform.architecture == "amd64") |
+            .digest] |
+            if length == 1 then .[0] else error("Invalid AMD64 manifest") end')
+
+          ARM64_DIGEST=$(echo "$MANIFEST" | jq -er '
+            [.manifests[] |
+            select(.platform.os == "linux" and
+            .platform.architecture == "arm64") |
+            .digest] |
+            if length == 1 then .[0] else error("Invalid ARM64 manifest") end')
+
+          for DIGEST in "$AMD64_DIGEST" "$ARM64_DIGEST"; do
+            if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "Invalid architecture digest."
+              exit 1
+            fi
+          done
+
+          echo "source=$SOURCE_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "amd64=$AMD64_DIGEST" >> "$GITHUB_OUTPUT"
+          echo "arm64=$ARM64_DIGEST" >> "$GITHUB_OUTPUT"
+
+          echo "## Selected image" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build: $BUILD_TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Index: $SOURCE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "AMD64: $AMD64_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "ARM64: $ARM64_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Security gate AMD64
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.digests.outputs.amd64 }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          severity: CRITICAL
+          cache: false
+
+      - name: Security gate ARM64
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          image-ref: ghcr.io/flatsphere/tailscale-pia-exit@${{ steps.digests.outputs.arm64 }}
+          scan-type: image
+          scanners: vuln
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          severity: CRITICAL
+          cache: false
+
+      - name: Promote tested image
+        env:
+          SOURCE_DIGEST: ${{ steps.digests.outputs.source }}
+        run: |
           docker buildx imagetools create \
             --tag "$IMAGE:stable" \
             "$IMAGE@$SOURCE_DIGEST"
@@ -76,3 +143,4 @@ jobs:
           echo "## Stable image promoted" >> "$GITHUB_STEP_SUMMARY"
           echo "Source: $BUILD_TAG" >> "$GITHUB_STEP_SUMMARY"
           echo "Digest: $STABLE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          echo "Both architecture security gates passed." >> "$GITHUB_STEP_SUMMARY"
