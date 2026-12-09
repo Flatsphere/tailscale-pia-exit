@@ -1,0 +1,91 @@
+name: Sync upstream
+
+on:
+  schedule:
+    # Check upstream daily before the candidate build.
+    - cron: "15 3 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/maintained'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/latticelabs-au/tailscale-pia-exit.git
+          git fetch upstream main
+          git fetch origin main maintained
+
+      - name: Synchronise main branch
+        run: |
+          if ! git merge-base --is-ancestor origin/main upstream/main; then
+            echo "::error::Local main has diverged from upstream. Manual review required."
+            exit 1
+          fi
+
+          if [[ "$(git rev-parse origin/main)" == "$(git rev-parse upstream/main)" ]]; then
+            echo "Main is already up to date."
+          else
+            git push origin refs/remotes/upstream/main:refs/heads/main
+            echo "Main successfully synchronised."
+          fi
+
+          git fetch origin main maintained
+
+      - name: Check for pending upstream changes
+        id: changes
+        run: |
+          COUNT=$(git rev-list --count origin/maintained..origin/main)
+
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "Pending upstream commits: $COUNT"
+
+          echo "## Upstream synchronisation" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pending upstream commits: $COUNT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create upstream update pull request
+        if: steps.changes.outputs.count != '0'
+        run: |
+          EXISTING=$(gh pr list \
+            --base maintained \
+            --head main \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [[ -n "$EXISTING" ]]; then
+            echo "Upstream update PR #$EXISTING already exists."
+          else
+            gh pr create \
+              --base maintained \
+              --head main \
+              --title "chore: synchronise upstream updates" \
+              --body "Automated upstream synchronisation. Review all incoming changes before merging into maintained. Production images are not automatically promoted."
+          fi
+
+      - name: No updates required
+        if: steps.changes.outputs.count == '0'
+        run: |
+          echo "Maintained already contains all upstream commits."
+          echo "No pull request required." >> "$GITHUB_STEP_SUMMARY"
