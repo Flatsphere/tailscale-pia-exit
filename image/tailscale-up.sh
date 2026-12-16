@@ -99,11 +99,16 @@ fi
 (
     flock -n 8 || exit 0
     while true; do
-        until timeout -k 2 3 /usr/local/bin/tailscale status --json --peers=false >/dev/null 2>&1; do
+        until status=$(timeout -k 2 3 /usr/local/bin/tailscale status --json --peers=false 2>/dev/null); do
             sleep 1
         done
+        up_timeout=60s
+        if [ -z "${TS_AUTHKEY:-}" ] &&
+            jq -e '(.HaveNodeKey | not) or .BackendState == "NeedsLogin" or .BackendState == "NeedsMachineAuth"' <<<"$status" >/dev/null; then
+            up_timeout=0s
+        fi
         /usr/local/bin/tailscale up \
-            --timeout=60s \
+            --timeout="$up_timeout" \
             ${TS_AUTHKEY:+--authkey="$TS_AUTHKEY"} \
             --hostname="${TS_HOSTNAME:-pia-exit}" \
             --accept-dns="${TS_ACCEPT_DNS:-false}" \
