@@ -33,6 +33,6 @@ RUN chmod +x /opt/tailscale-up.sh
 # the firewall holes and re-ups after the base image rebuilds its rules.
 ENV POST_UP=/opt/tailscale-up.sh \
     POST_RECONNECT=/opt/tailscale-up.sh \
-    TS_DEBUG_FIREWALL_MODE=nftables
+    TS_DEBUG_FIREWALL_MODE=iptables
 
 VOLUME /var/lib/tailscale
