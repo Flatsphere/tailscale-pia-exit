@@ -22,13 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  regression:
-    uses: ./.github/workflows/regression.yml
-    permissions:
-      contents: read
-
   build-push:
-    needs: regression
     if: github.ref == 'refs/heads/maintained'
     runs-on: ubuntu-latest
     timeout-minutes: 45

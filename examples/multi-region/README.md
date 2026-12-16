@@ -22,8 +22,8 @@ and Tailscale state never collide.
 Authenticate each node once:
 
 ```bash
-docker compose -p pia-nz   logs pia-exit | grep -m1 'https://login.tailscale.com'
-docker compose -p pia-melb logs pia-exit | grep -m1 'https://login.tailscale.com'
+docker compose -p pia-nz   logs tailscale | grep -m1 'https://login.tailscale.com'
+docker compose -p pia-melb logs tailscale | grep -m1 'https://login.tailscale.com'
 ```
 
 Open both URLs, then in the admin console approve each as an exit node and

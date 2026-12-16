@@ -9,4 +9,3 @@ pia-shared/
 tailscale-state/
 
 .DS_Store
-__pycache__/

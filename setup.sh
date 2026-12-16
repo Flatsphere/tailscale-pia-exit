@@ -190,7 +190,6 @@ if [ -n "$TS_OAUTH_CLIENT_ID" ] && [ -z "$TS_AUTHKEY" ] && [ -n "${TS_TAG:-}" ];
 fi
 
 # ---------- write stack ----------
-umask 077
 step "Writing stack to $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR/envs"
 cat > "$INSTALL_DIR/docker-compose.yml" <<'YML'
@@ -198,15 +197,13 @@ cat > "$INSTALL_DIR/docker-compose.yml" <<'YML'
 # One region per env file: docker compose -p pia-<region> --env-file envs/<region>.env up -d
 services:
   pia-exit:
-    image: ghcr.io/flatsphere/tailscale-pia-exit:stable
+    image: ghcr.io/latticelabs-au/tailscale-pia-exit:latest
     cap_add:
       - NET_ADMIN
     devices:
       - /dev/net/tun:/dev/net/tun
     sysctls:
       net.ipv4.ip_forward: "1"
-      net.ipv4.conf.all.rp_filter: "2"
-      net.ipv4.conf.all.src_valid_mark: "1"
       net.ipv6.conf.all.forwarding: "1"
     environment:
       LOC: ${PIA_LOC:?}
@@ -222,7 +219,6 @@ services:
     volumes:
       - pia:/pia
       - tailscale:/var/lib/tailscale
-    stop_grace_period: 30s
     restart: unless-stopped
 volumes:
   pia:
@@ -263,7 +259,7 @@ for r in $REGIONS; do
     cname="${proj}-pia-exit-1"
     country=""
     for _ in $(seq 1 24); do
-        country="$(docker exec "$cname" sh -c "wget -qO- -T 4 'https://ipinfo.io/country'" 2>/dev/null || true)"
+        country="$(docker exec "$cname" sh -c "wget -qO- -T 4 'http://ip-api.com/line/?fields=countryCode'" 2>/dev/null || true)"
         [ -n "$country" ] && break
         sleep 5
     done
