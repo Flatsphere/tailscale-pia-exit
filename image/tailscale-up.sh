@@ -73,10 +73,11 @@ mkdir -p "$TS_STATE_DIR" /var/run/tailscale
 # Supervise tailscaled in the background; started once per container run,
 # survives reconnect hook re-entry. A socket left over from the previous run
 # is stale: remove it so the wait below cannot mistake it for a live daemon.
-if first_in_run /var/run/tailscale-supervisor; then
-    rm -f /var/run/tailscale/tailscaled.sock
+exec 9>/var/run/tailscale-supervisor
+if flock -n 9; then
     (
         while true; do
+            rm -f /var/run/tailscale/tailscaled.sock
             /usr/local/bin/tailscaled \
                 --state="$TS_STATE_DIR/tailscaled.state" \
                 --socket=/var/run/tailscale/tailscaled.sock
@@ -85,23 +86,29 @@ if first_in_run /var/run/tailscale-supervisor; then
         done
     ) &
 fi
+exec 9>&-
 
 # Wait for the daemon socket, then bring the node up. Without TS_AUTHKEY the
 # login URL is printed to the container log; the timeout stops the hook from
 # blocking the base image's startup while it waits for the browser login
 # (tailscaled keeps the pending login alive, so the URL stays clickable).
-for _ in $(seq 1 30); do
-    [ -S /var/run/tailscale/tailscaled.sock ] && break
-    sleep 1
-done
-
 if [ -z "${TS_AUTHKEY:-}" ]; then
     echo "[tailscale-up] TS_AUTHKEY not set: authenticate via the login URL below (docker logs | grep login.tailscale.com)"
 fi
 
-/usr/local/bin/tailscale up \
-    --timeout=60s \
-    ${TS_AUTHKEY:+--authkey="$TS_AUTHKEY"} \
-    --hostname="${TS_HOSTNAME:-pia-exit}" \
-    --accept-dns="${TS_ACCEPT_DNS:-false}" \
-    ${TS_EXTRA_ARGS:---advertise-exit-node} || true
+(
+    flock -n 8 || exit 0
+    while true; do
+        until timeout -k 2 3 /usr/local/bin/tailscale status --json --peers=false >/dev/null 2>&1; do
+            sleep 1
+        done
+        /usr/local/bin/tailscale up \
+            --timeout=60s \
+            ${TS_AUTHKEY:+--authkey="$TS_AUTHKEY"} \
+            --hostname="${TS_HOSTNAME:-pia-exit}" \
+            --accept-dns="${TS_ACCEPT_DNS:-false}" \
+            ${TS_EXTRA_ARGS:---advertise-exit-node} && break
+        echo "[tailscale-up] tailscale up failed; retrying in 5s" >&2
+        sleep 5
+    done
+) 8>/var/run/tailscale-up.lock &
