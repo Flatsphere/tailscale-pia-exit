@@ -1,38 +1,22 @@
-# Fused single-container image: PIA WireGuard tunnel + Tailscale exit node.
-#
-# Base: thrnz/docker-wireguard-pia (does PIA's native WireGuard token/addKey
-# registration and runs the kill switch). Tailscale's static binaries are
-# grafted on and started via the base image's POST_UP hook, so tailscaled
-# comes up only after the tunnel is up, and is re-asserted after every
-# reconnect.
-#
-# Because everything runs in one container, the firewall holes for Tailscale
-# are punched with the SAME iptables binary the kill switch uses - the whole
-# class of legacy-vs-nftables backend mismatch bugs is gone by construction.
-
 FROM tailscale/tailscale:stable AS tailscale
-
 FROM thrnz/docker-wireguard-pia:latest
 
-# The base image is rebuilt upstream on its own schedule and can lag behind
-# Alpine security fixes, so upgrade its packages here (same Alpine branch, no
-# new packages). wireguard-tools is held back: the base image patches
-# /usr/bin/wg-quick after installing it (so it works without --privileged),
-# and upgrading the package would silently replace the patched script. The
-# grep fails the build instead of publishing an image without that patch.
-RUN apk upgrade --no-cache --ignore wireguard-tools wireguard-tools-wg wireguard-tools-wg-quick && \
-    grep -q ALLOW_MISSING_IPTABLES_RULES /usr/bin/wg-quick
+# Retain thrnz's patched wg-quick across Alpine security upgrades. An optional
+# build-only CA bundle supports TLS-inspecting build environments.
+RUN --mount=type=secret,id=build_ca,target=/run/build-ca \
+    export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt && \
+    if [ -f /run/build-ca ]; then export SSL_CERT_FILE=/run/build-ca; fi && \
+    sha256sum /usr/bin/wg-quick > /tmp/quick.sha && \
+    apk upgrade --no-cache --ignore wireguard-tools wireguard-tools-wg wireguard-tools-wg-quick && \
+    apk add --no-cache nftables python3 && \
+    sha256sum -c /tmp/quick.sha && \
+    grep -q ALLOW_MISSING_IPTABLES_RULES /usr/bin/wg-quick && \
+    test -x /scripts/pia-auth.sh && test -x /scripts/wg-gen.sh && \
+    curl --help all | grep -q -- --doh-url
 
 COPY --from=tailscale /usr/local/bin/tailscaled /usr/local/bin/tailscaled
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscale
-
-COPY tailscale-up.sh /opt/tailscale-up.sh
-RUN chmod +x /opt/tailscale-up.sh
-
-# POST_UP starts tailscaled once the tunnel is up; POST_RECONNECT re-punches
-# the firewall holes and re-ups after the base image rebuilds its rules.
-ENV POST_UP=/opt/tailscale-up.sh \
-    POST_RECONNECT=/opt/tailscale-up.sh \
-    TS_DEBUG_FIREWALL_MODE=nftables
-
+COPY *.py /opt/
 VOLUME /var/lib/tailscale
+HEALTHCHECK --interval=30s --timeout=15s --start-period=90s --retries=3 CMD ["python3", "/opt/manager.py", "health"]
+ENTRYPOINT ["/sbin/tini", "--", "python3", "-u", "/opt/manager.py"]

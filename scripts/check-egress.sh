@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print the public IP and geo the given node is egressing from, straight out of
-# the WireGuard container, so you can confirm the PIA tunnel and region before
+# the exit container, so you can confirm the PIA tunnel and region before
 # (or without) touching Tailscale.
 #
 #   ./scripts/check-egress.sh pia-nz
@@ -9,10 +9,10 @@
 set -euo pipefail
 
 project="${1:-pia-exit}"
-cid="$(docker compose -p "$project" ps -q wireguard)"
+cid="$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=pia-exit")"
 
 if [ -z "$cid" ]; then
-  echo "No running 'wireguard' container for project '$project'." >&2
+  echo "No running 'pia-exit' container for project '$project'." >&2
   echo "Bring it up first, e.g.: docker compose -p $project --env-file envs/${project#pia-}.env up -d" >&2
   exit 1
 fi

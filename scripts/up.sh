@@ -20,4 +20,4 @@ fi
 docker compose -p "$project" --env-file "$env_file" up -d
 echo
 echo "Node '$project' starting. Login URL (if not using TS_AUTHKEY):"
-echo "  docker compose -p $project logs tailscale | grep -m1 'https://login.tailscale.com'"
+echo "  docker compose -p $project logs pia-exit | grep -m1 'https://login.tailscale.com'"

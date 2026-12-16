@@ -20,7 +20,7 @@ wg="${project}-wireguard-1"
 ts="${project}-tailscale-1"
 fused="${project}-pia-exit-1"
 
-ip_of() { docker exec "$1" curl -s --max-time 8 ipinfo.io/ip 2>/dev/null || echo "?"; }
+ip_of() { docker exec "$1" curl -s --max-time 8 https://ipinfo.io/ip 2>/dev/null || echo "?"; }
 
 if docker inspect "$fused" >/dev/null 2>&1; then
     old="$(ip_of "$fused")"
